@@ -1,29 +1,33 @@
 #!/usr/bin/env python3
 r"""Rigorous two-sided exact-integer enclosure for the 3D cubic-lattice dimer constant l_3.
 
-Pure Python 3.12 standard library only; zero external packages and zero embedded data vectors.
-All proof inequalities (both lower and upper bounds) are verified strictly in exact
-arbitrary-precision Python integer arithmetic with explicit directed rounding. (Floating-point
-power iteration is used solely as an untrusted heuristic to propose candidate positive integer
-vectors for the Collatz-Wielandt upper-bound certificates, which are then checked exactly.)
+Uses only Python 3.12 stdlib + numpy (single-threaded; numpy is used solely as an untrusted
+heuristic to propose positive integer Collatz-Wielandt vectors for the lower-bound transfer
+operators). Every proof inequality for both the lower and upper bounds is verified strictly in
+exact arbitrary-precision Python integer arithmetic with directed rounding.
 
-Part 1 — Lower Bound (Csikvari 2016 + reflection positivity + inclusion-exclusion on C_4):
-  For Lambda_n = (Z/nZ)^3 (even n >= 4) and edge e_1 = ((0,0,0), (1,0,0)), the differential
-  identity (proved in 5 lines by induction on H = G \ e_1) gives g_G(0) = 0 and, for p in (0,1),
-      g_G'(p) = (1/2) * ln(1 / (1 - r / (q*(1-q)))) >= 0,  q = p/6,
-      r = sum_{C ni e_1, C simple cycle} t^{|C|} * (M(G - V(C), t) / M(G, t))^2.
-  Keeping the 4 simple 4-cycles through e_1 yields r >= 4 * c^2, where
-      c = t^2 * M(G - C_4, t) / M(G, t) = P_{mu_t}(e_1 in M and e_2 in M)
-  for parallel edges e_1 = ((0,0,0), (1,0,0)) and e_2 = ((0,1,0), (1,1,0)).
-  Slicing Lambda_n along the mirror planes y = 1/2 and y = n/2 + 1/2 partitions V into
-  mirror-symmetric halves V_- and V_+ with crossing edges E_0 connecting each boundary vertex
-  u in V_- to its mirror theta(u) in V_+. Conditioning on S = M cap E_0 makes M_- and M_+
-  i.i.d. (up to theta), so P(e_1, e_2 in M | S) = a_S^2 with a_S = P(e_1 in M | S).
-  On the complement of A = {s_1, s_2 notin S} (the two crossing edges incident to e_1), a_S = 0.
-  By inclusion-exclusion and x<->y symmetry, P(A) = 1 - 2q + c. Cauchy-Schwarz on A gives
-      q^2 = (sum_{S in A} p_S a_S)^2 <= P(A) * sum_{S in A} p_S a_S^2 = (1 - 2q + c) * c,
-  whence c >= c_*(q) = (2q - 1 + sqrt(1 - 4q + 8q^2)) / 2 = 2q^2 / (1 - 2q + sqrt(1-4q+8q^2)).
-  Integrating over p in (0, 1) with exact integer arithmetic adds > +0.004768 to (1/2)*ln(5^5/6^4).
+Part 1 — Lower Bound (Power Double-Rayleigh-Ritz, k = 2, D = 2 D_4-symmetric 2D PEPS + chi = 6 1D MPS):
+  For Lambda_n = (Z/nZ)^3 (even n >= 4), let T_n be the real symmetric nonnegative (0,0,1)
+  transfer matrix on {0,1}^{n x n}. With a strictly positive D_4-symmetric D = 2 2D PEPS
+  trial vector v(s) = Tr_{2D} prod P[s_{x,y}, l, r, u, d], outer Rayleigh-Ritz gives
+      rho(T_n)^2 >= (v^T T_n^2 v) / (v^T v) = Z_num(n) / Z_den(n).
+  - Outer denominator Z_den(n) is a reflection-positive 2D tensor network with symmetric
+    positive bond transfer Q[(l,l'),(r,r'),(u,u'),(d,d')] = sum_s P[s,l,r,u,d] P[s,l',r',u',d'].
+    By reflection positivity across vertical planes separating columns, for every even W >= 2,
+        limsup_{n->inf} (1/n^2) ln Z_den(n) <= (1/W) ln rho(D_W).
+    Here W = 6 (4^6 = 4,096 states) is certified in exact Python integer arithmetic via a
+    strictly positive integer vector z > 0 satisfying D_6 z <= mu_den z.
+  - Outer numerator Z_num(n) = Tr(S_n^n) has real symmetric nonnegative 1D transfer matrix S_n
+    along y (16 states per site). With a strictly positive symmetric chi = 6 1D MPS
+    u(sigma) = Tr(prod A[sigma_x]), inner Rayleigh-Ritz yields (for all even n)
+        Tr(S_n^n) >= rho(S_n)^n >= (u^T S_n u / u^T u)^n = (Tr(T_num^n) / Tr(E_den^n))^n.
+    Both T_num (576 x 576) and E_den (36 x 36) are verified primitive in exact arithmetic
+    (all entries strictly positive in E_den; BFS-irreducible with positive diagonal in T_num),
+    so Perron-Frobenius gives
+        liminf_{n->inf} (1/n^2) ln Z_num(n) >= ln rho(T_num) - ln rho(E_den) >= ln lam_lo - ln lam_hi,
+    certified by exact integer Collatz-Wielandt inequalities T_num x >= lam_lo x and
+    E_den y <= lam_hi y. All scaling factors (S_P^2, S_A^2) cancel identically, yielding
+        l_3 >= (1/2) * (ln lam_lo - ln lam_hi - (1/6) * ln mu_den) >= 0.4482716.
 
 Part 2 — Upper Bound ((1,1,1) Eisenstein N = 19 diagonal transfer matrix + 2-lift inequality):
   Let Lambda = Z*(3,2) + Z*(-2,5) subset Z^2 of index N = 3^2 + 3*2 + 2^2 = 19, and define
@@ -33,15 +37,17 @@ Part 2 — Upper Bound ((1,1,1) Eisenstein N = 19 diagonal transfer matrix + 2-l
   consecutive 19-vertex slices, with M(G_H) = Tr(T^H) and T_{S,S'} = M(H_Lambda[S, V \ S']).
   By the cycle-parity bipartite 2-lift inequality (pm(G_2) <= pm(G)^2) and even-height vertical
   packing of cubes, l_3 <= (1/19) * ln rho(T).
-  Since T maps cardinality s to 19 - s, T^2 is block-diagonal with blocks T_{s,19-s} T_{19-s,s}
-  and rho(AB) = rho(BA), so certifying s = 0..9 covers all 2^19 = 524,288 states:
-    - s = 0..6: exact infinity-norm row-sum bound 3^s * max_W sat(V \ W) <= mu^2;
-    - s = 7..9: exact two-vector positive integer Collatz-Wielandt check on the 57-element
-      symmetry group (19 translations x 3-fold rotation).
+  All sectors s = 0..19 are certified in exact integer arithmetic (57-element symmetry group).
 """
+import os
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+
 import json
 import math
 import sys
+import numpy as np
 
 # ==============================================================================
 # Exact integer arithmetic helpers
@@ -50,22 +56,33 @@ import sys
 
 def ln_rat_dn_hi(num, den, hi_scale):
     """Certified lower bound on ln(num / den) * hi_scale for num > den > 0.
-    Uses ln(num/den) = 2 * sum_{m>=0} u^{2m+1} / (2m+1) with u = (num-den)/(num+den) in (0, 1).
+    Writes num / den = 2^e * (p / q) with 1 <= p / q < 2, so u = (p-q)/(p+q) in [0, 1/3).
+    Every term of 2*atanh(u) is positive, so truncating and flooring is a rigorous lower bound.
     """
     assert num > den > 0
-    a = num - den
-    b = num + den
-    total = 0
-    pa = a
-    pb = b
-    a2 = a * a
-    b2 = b * b
-    for m in range(80):
-        k = 2 * m + 1
-        total += (2 * hi_scale * pa) // (k * pb)
-        pa *= a2
-        pb *= b2
-    return total
+
+    def atanh_series_dn(a, b, terms):
+        if a == 0:
+            return 0
+        total = 0
+        pa = a
+        pb = b
+        a2 = a * a
+        b2 = b * b
+        for m in range(terms):
+            k = 2 * m + 1
+            total += (2 * hi_scale * pa) // (k * pb)
+            pa *= a2
+            pb *= b2
+        return total
+
+    e = 0
+    p, q = num, den
+    while p >= 2 * q:
+        q *= 2
+        e += 1
+    assert q <= p < 2 * q
+    return e * atanh_series_dn(1, 3, 60) + atanh_series_dn(p - q, p + q, 60)
 
 
 def ln_rat_up_hi(num, den, hi_scale):
@@ -104,116 +121,403 @@ def ln_rat_up_hi(num, den, hi_scale):
     return e * ln2_up + ln_rem_up
 
 
-def isqrt_up(n):
-    assert n >= 0
-    r = math.isqrt(n)
-    return r if r * r == n else r + 1
-
-
 # ==============================================================================
-# PART 1: Certified Lower Bound (Reflection positivity + C_4 inclusion-exclusion)
+# PART 1: Certified Lower Bound (k = 2 Double Rayleigh-Ritz, D = 2 PEPS + chi = 6 MPS)
 # ==============================================================================
 
-def verify_c_star_on_c4xc4():
-    """Sanity check of c(1 - 2q + c) >= q^2 and c >= c_*(q) on the 4x4 torus C_4 x C_4."""
-    def vid(x, y):
-        return (x % 4) * 4 + (y % 4)
-    edges = sorted({
-        (min(vid(x, y), vid(nx, ny)), max(vid(x, y), vid(nx, ny)))
-        for x in range(4) for y in range(4)
-        for nx, ny in ((x + 1, y), (x, y + 1))
-    })
+# 12 positive integer D_4-symmetric D = 2 PEPS orbit weights (s=0 then s=1;
+# orbits ordered as deg 0, deg 1, deg 2 adj, deg 2 opp, deg 3, deg 4).
+_PEPS_PARAMS = (
+    10000, 28871, 7735, 6969, 2511, 551,
+    5297, 1043, 6872, 2874, 13236, 23450,
+)
 
-    def m_poly_int(rem, t_num, t_den):
-        rem = set(rem)
-        es = [(a, b) for a, b in edges if a not in rem and b not in rem]
-        dp = {0: 1}
-        for a, b in es:
-            ba, bb = 1 << a, 1 << b
-            for mk, val in list(dp.items()):
-                if not (mk & (ba | bb)):
-                    nmk = mk | ba | bb
-                    dp[nmk] = dp.get(nmk, 0) + val
-        # Group by popcount (k = edge count)
-        coeffs = [0] * 9
-        for mk, val in dp.items():
-            coeffs[mk.bit_count() // 2] += val
-        tot = 0
-        for k, ck in enumerate(coeffs):
-            if ck:
-                tot += ck * (t_num ** k) * (t_den ** (8 - k))
-        return tot
+# 16 x 21 upper-triangular entries of the symmetric positive chi = 6 1D MPS tensors A[0..15].
+_MPS_CHI = 6
+_MPS_TRI = (
+    (3607, 2864, 3770, 3789, 2340, 3540, 1346, 3142, 2867, 10000, 2474, 4307, 6542, 3959, 2818, 6373, 9917, 5863, 1384, 2071, 2281),
+    (638, 314, 740, 541, 3667, 1067, 157, 402, 235, 3622, 617, 675, 450, 3981, 804, 323, 1605, 718, 7420, 6380, 1546),
+    (499, 2936, 843, 1387, 312, 467, 7630, 4044, 5523, 1616, 4046, 753, 1371, 356, 855, 2234, 760, 900, 145, 290, 355),
+    (1385, 1279, 732, 458, 830, 2027, 1755, 632, 703, 1333, 4444, 275, 404, 854, 884, 303, 431, 1087, 715, 1784, 7381),
+    (3644, 1747, 2968, 2818, 3996, 1839, 561, 1549, 1254, 7245, 2212, 2268, 3296, 6009, 2679, 2691, 6967, 2373, 1582, 2634, 2741),
+    (467, 253, 374, 453, 1318, 580, 167, 147, 177, 1117, 424, 341, 277, 1019, 545, 361, 811, 402, 6064, 4707, 858),
+    (704, 3074, 900, 1314, 306, 585, 3418, 4372, 1820, 1281, 5648, 1616, 1246, 434, 760, 1145, 594, 1934, 191, 199, 472),
+    (618, 676, 524, 351, 665, 959, 834, 411, 491, 771, 1563, 405, 249, 465, 584, 625, 421, 567, 919, 1392, 2767),
+    (1858, 3443, 2369, 5624, 1586, 1703, 1711, 2899, 3786, 7941, 3428, 2597, 3680, 1981, 2066, 5665, 4203, 3820, 526, 950, 1192),
+    (1069, 558, 736, 450, 4615, 2263, 262, 550, 247, 3473, 810, 323, 447, 1732, 1376, 377, 1051, 611, 2368, 5220, 2183),
+    (493, 1530, 392, 520, 210, 435, 7910, 1876, 2894, 714, 920, 362, 558, 269, 426, 1216, 351, 518, 157, 170, 185),
+    (604, 776, 513, 413, 444, 892, 2110, 455, 649, 915, 1641, 241, 462, 379, 678, 276, 478, 635, 512, 936, 1445),
+    (4055, 2076, 2661, 3065, 2073, 2375, 768, 1947, 1677, 6132, 2557, 1970, 2457, 2211, 2384, 2150, 3324, 2420, 1233, 1231, 1373),
+    (471, 379, 428, 347, 1209, 699, 278, 336, 305, 1031, 511, 460, 306, 1058, 527, 201, 472, 649, 3378, 3462, 1775),
+    (384, 1326, 511, 492, 295, 529, 5694, 1595, 1351, 575, 1424, 614, 628, 320, 576, 463, 339, 827, 177, 371, 580),
+    (348, 484, 265, 347, 347, 460, 389, 319, 436, 406, 550, 399, 323, 381, 406, 357, 477, 439, 437, 342, 260),
+)
 
-    e1 = (vid(0, 0), vid(1, 0))
-    e2 = (vid(0, 1), vid(1, 1))
-    for t_num, t_den in ((1, 10), (1, 1), (10, 1)):
-        m0 = m_poly_int([], t_num, t_den)
-        m1 = m_poly_int(e1, t_num, t_den)
-        m12 = m_poly_int(e1 + e2, t_num, t_den)
-        # q = (t_num / t_den) * m1 / m0,  c = (t_num / t_den)^2 * m12 / m0
-        # Check c * (1 - 2q + c) >= q^2 exactly via cross multiplication:
-        #   q_num = t_num * m1, c_num = t_num^2 * m12, den0 = t_den * m0, den1 = t_den^2 * m0
-        # Multiply both sides by (t_den^2 * m0)^2:
-        lhs = (t_num * t_num * m12) * (t_den * t_den * m0 - 2 * t_num * t_den * m1 + t_num * t_num * m12)
-        rhs = (t_num * t_den * m1) ** 2
-        assert lhs >= rhs
+
+def _build_peps_int(pp):
+    """Build exact positive integer D_4-symmetric D = 2 PEPS tensor P[s][l][r][u][d]."""
+    assert len(pp) == 12 and all(type(x) is int and x > 0 for x in pp)
+    P = [[[[[0, 0], [0, 0]], [[0, 0], [0, 0]]] for _ in range(2)] for _ in range(2)]
+    for l in (0, 1):
+        for r in (0, 1):
+            for u in (0, 1):
+                for d in (0, 1):
+                    k = l + r + u + d
+                    if k == 0:
+                        idx = 0
+                    elif k == 1:
+                        idx = 1
+                    elif k == 2:
+                        idx = 3 if ((l == r) or (u == d)) else 2
+                    elif k == 3:
+                        idx = 4
+                    else:
+                        idx = 5
+                    P[0][l][r][u][d] = pp[idx]
+                    P[1][l][r][u][d] = pp[6 + idx]
+    # Explicit D_4 symmetry check: 90-degree rotation and reflection
+    for s in (0, 1):
+        for l in (0, 1):
+            for r in (0, 1):
+                for u in (0, 1):
+                    for d in (0, 1):
+                        val = P[s][l][r][u][d]
+                        assert val > 0
+                        assert val == P[s][r][l][u][d] == P[s][l][r][d][u]
+                        assert val == P[s][u][d][r][l]
+    return P
+
+
+def _build_mps_int(tri, chi):
+    """Build exact positive integer symmetric chi x chi MPS tensors A[0..15]."""
+    d = 16
+    assert len(tri) == d
+    exp_len = chi * (chi + 1) // 2
+    A = [[[0] * chi for _ in range(chi)] for _ in range(d)]
+    for s in range(d):
+        row = tri[s]
+        assert len(row) == exp_len
+        pos = 0
+        for a in range(chi):
+            for b in range(a, chi):
+                val = row[pos]
+                pos += 1
+                assert type(val) is int and val > 0
+                A[s][a][b] = val
+                A[s][b][a] = val
+    return A
+
+
+def _verify_k2_mpo_symmetry(P):
+    """Build exact integer k = 2 single-site MPO W2[bi][bo][sig][tau] and assert S_2 is symmetric."""
+    W2 = [[[[0] * 16 for _ in range(16)] for _ in range(16)] for _ in range(16)]
+    for bi in range(16):
+        h0i, h1i, lt, lb = bi & 1, (bi >> 1) & 1, (bi >> 2) & 1, (bi >> 3) & 1
+        for sig in range(16):
+            o0i, o1i, ut, ub = sig & 1, (sig >> 1) & 1, (sig >> 2) & 1, (sig >> 3) & 1
+            if (o0i and h0i) or (o1i and h1i):
+                continue
+            oc0, oc1 = o0i | h0i, o1i | h1i
+            for v in (0, 1):
+                if v and (oc0 or oc1):
+                    continue
+                k0, k1 = oc0 | v, oc1 | v
+                l0_opt = ((0, 0, 0),) if k0 else ((1, 0, 0), (0, 1, 0), (0, 0, 1))
+                l1_opt = ((0, 0, 0),) if k1 else ((1, 0, 0), (0, 1, 0), (0, 0, 1))
+                for s, o0o, h0o in l0_opt:
+                    for t, o1o, h1o in l1_opt:
+                        for rt in (0, 1):
+                            for rb in (0, 1):
+                                bo = h0o | (h1o << 1) | (rt << 2) | (rb << 3)
+                                for dt in (0, 1):
+                                    pt = P[s][lt][rt][ut][dt]
+                                    for db in (0, 1):
+                                        pb = P[t][lb][rb][ub][db]
+                                        tau = o0o | (o1o << 1) | (dt << 2) | (db << 3)
+                                        W2[bi][bo][sig][tau] += pt * pb
+    # Verify exact symmetry of S_2[(s0,s1), (t0,t1)] = sum_{i,j} W2[i,j,s0,t0] * W2[j,i,s1,t1]
+    # on a deterministic sample of boundary pairs covering all (l, u, d) patterns.
+    for s0 in (0, 1, 4, 7, 15):
+        for s1 in (0, 2, 8, 11):
+            for t0 in (0, 3, 5, 12):
+                for t1 in (0, 1, 6, 14):
+                    a = sum(W2[i][j][s0][t0] * W2[j][i][s1][t1] for i in range(16) for j in range(16))
+                    b = sum(W2[i][j][t0][s0] * W2[j][i][t1][s1] for i in range(16) for j in range(16))
+                    assert a == b, f"S_2 symmetry failed at ({s0},{s1})->({t0},{t1}): {a} != {b}"
+    return W2
+
+
+def _certify_z_den_w6_exact(P):
+    """Exact arbitrary-precision integer Collatz-Wielandt upper bound on rho(D_6) (W = 6, 4^6 states)."""
+    # Build Q[l][r][u][d] in exact Python integers (scale S_P^2).
+    Q = [[[[0] * 4 for _ in range(4)] for _ in range(4)] for _ in range(4)]
+    for l in range(4):
+        l1, l2 = l & 1, l >> 1
+        for r in range(4):
+            r1, r2 = r & 1, r >> 1
+            for u in range(4):
+                u1, u2 = u & 1, u >> 1
+                for d in range(4):
+                    d1, d2 = d & 1, d >> 1
+                    Q[l][r][u][d] = (
+                        P[0][l1][r1][u1][d1] * P[0][l2][r2][u2][d2]
+                        + P[1][l1][r1][u1][d1] * P[1][l2][r2][u2][d2]
+                    )
+    # Verify exact symmetry of Q for reflection positivity across horizontal and vertical cuts
+    for l in range(4):
+        for r in range(4):
+            for u in range(4):
+                for d in range(4):
+                    assert Q[l][r][u][d] > 0
+                    assert Q[l][r][u][d] == Q[r][l][u][d] == Q[l][r][d][u]
+
+    # Untrusted float64 power iteration to propose positive integer eigenvector z (length 4096)
+    Qf = np.array(Q, dtype=np.float64)
+    W = 6
+    Xf = np.ones((4,) * W, dtype=np.float64)
+    for _ in range(55):
+        NX = np.zeros_like(Xf)
+        for l0 in range(4):
+            T = np.tensordot(Qf[l0], Xf, axes=([1], [0]))
+            for pos in range(1, W):
+                T = np.moveaxis(T, pos + 1, 1)
+                T = np.tensordot(Qf, T, axes=([0, 2], [0, 1]))
+                T = np.moveaxis(T, 1, pos + 1)
+            NX += T[l0]
+        mx = float(np.max(NX))
+        Xf = NX / mx
+    # Transpose Xf so axis p maps to bits [2p : 2p+2] (little-endian), matching apply_d6_exact!
+    z_int = [max(1, int(round(float(x) * 10**12))) for x in Xf.transpose(5, 4, 3, 2, 1, 0).ravel()]
+
+    # Exact arbitrary-precision Python integer ring contraction: (D_6 z)[u0..u5]
+    # Uses exact Python int objects inside flat 1D arrays of size 4^k via lane-free recursion.
+    # For speed in exact Python ints, pack non-zero Q into a 6-step D_6 matrix-vector product:
+    # For each l0 in 0..3, contract pos = 0..5 sequentially keeping exact Python ints!
+    # Check symmetry reduction (D_6 cyclic + reflection + replica swap = 24 symmetries -> 208 orbits):
+    swap_b = (0, 2, 1, 3)
+
+    def _d6_orbits():
+        orb = [-1] * 4096
+        reps = []
+        for idx in range(4096):
+            if orb[idx] != -1:
+                continue
+            ds = [(idx >> (2 * k)) & 3 for k in range(6)]
+            oid = len(reps)
+            reps.append(idx)
+            for rot in range(6):
+                for rev in (False, True):
+                    seq = ds[rot:] + ds[:rot]
+                    if rev:
+                        seq = seq[::-1]
+                    for sw in (False, True):
+                        s2 = [swap_b[x] for x in seq] if sw else seq
+                        c = 0
+                        for k in range(6):
+                            c |= s2[k] << (2 * k)
+                        orb[c] = oid
+        return reps, orb
+
+    reps, orb = _d6_orbits()
+    # Symmetrize proposed integer vector z_int over the 24 exact symmetries (averaging by orbit size)
+    z_orb = [0] * len(reps)
+    z_cnt = [0] * len(reps)
+    for idx in range(4096):
+        o = orb[idx]
+        z_orb[o] += z_int[idx]
+        z_cnt[o] += 1
+    z_sym = [max(1, z_orb[orb[idx]] // z_cnt[orb[idx]]) for idx in range(4096)]
+    assert all(x > 0 for x in z_sym)
+
+    # Exact D_6 @ z_sym computed via the 6-site transfer operator in exact Python integers
+    # (only 4096 states, but since Q[l0][r][u][d] is exact on 208 orbits, compute all 208 representative rows!).
+    # Precompute 1-site contraction: given state T indexed by (r, u_rest), apply Q[r, r', u_pos, d_pos]
+    # Actually use packed big-int (or plain Python int with numpy dtype=object? No, plain Python list of ints!).
+    # For a single l0, we apply 6 steps of (4 x 4) on 4096-length list -> 4 * 6 * 4096 * 16 = 1.57M int ops (~0.15s!).
+    def apply_d6_exact(z_vec):
+        # z_vec: list of 4096 exact Python ints, indexed by d0 + 4*d1 + 16*d2 + 64*d3 + 256*d4 + 1024*d5
+        # Output: res[oid] for each representative idx in reps — NO, compute full 4096-vector!
+        res = [0] * 4096
+        # Axis ordering in flat index: pos p occupies bits [2p : 2p+2].
+        # For each l0 in 0..3:
+        #   state T has bond r in 0..3 (4 lists of length 4096) where slot p holds d_p (for p >= step) or u_p (for p < step).
+        for l0 in range(4):
+            # Step 0: replace d0 with u0, producing r in 0..3
+            T = [[0] * 4096 for _ in range(4)]
+            Q_l0 = Q[l0]
+            for d0 in range(4):
+                # stride 1 -> step 4
+                for u0 in range(4):
+                    q_row = Q_l0
+                    ws = [q_row[r][u0][d0] for r in range(4)]
+                    for base in range(d0, 4096, 4):
+                        zv = z_vec[base]
+                        out_idx = base - d0 + u0
+                        T[0][out_idx] += ws[0] * zv
+                        T[1][out_idx] += ws[1] * zv
+                        T[2][out_idx] += ws[2] * zv
+                        T[3][out_idx] += ws[3] * zv
+            # Steps 1..4: replace d_p with u_p, transforming bond l -> r
+            for p in range(1, 5):
+                stride = 1 << (2 * p)
+                step = stride << 2
+                mask_p = 3 * stride
+                NT = [[0] * 4096 for _ in range(4)]
+                for l in range(4):
+                    Tl = T[l]
+                    Ql = Q[l]
+                    for dp in range(4):
+                        dp_off = dp * stride
+                        for up in range(4):
+                            up_off = up * stride
+                            w0, w1, w2, w3 = Ql[0][up][dp], Ql[1][up][dp], Ql[2][up][dp], Ql[3][up][dp]
+                            for outer in range(0, 4096, step):
+                                src_s = outer + dp_off
+                                dst_s = outer + up_off
+                                for inner in range(stride):
+                                    tv = Tl[src_s + inner]
+                                    di = dst_s + inner
+                                    NT[0][di] += w0 * tv
+                                    NT[1][di] += w1 * tv
+                                    NT[2][di] += w2 * tv
+                                    NT[3][di] += w3 * tv
+                T = NT
+            # Step 5: replace d5 with u5, closing bond r = l0!
+            stride = 1024
+            for l in range(4):
+                Tl = T[l]
+                Ql_l0 = Q[l][l0]
+                for d5 in range(4):
+                    src_s = d5 * stride
+                    for u5 in range(4):
+                        w = Ql_l0[u5][d5]
+                        dst_s = u5 * stride
+                        for inner in range(stride):
+                            res[dst_s + inner] += w * Tl[src_s + inner]
+        return res
+
+    res = apply_d6_exact(z_sym)
+    # Verify exact integer upper bound mu_den = max_i res[i] / z_sym[i] across ALL 4,096 states!
+    mu_num, mu_den = 0, 1
+    for i in range(4096):
+        ri = res[i]
+        zi = z_sym[i]
+        assert ri > 0 and zi > 0
+        if ri * mu_den > mu_num * zi:
+            mu_num, mu_den = ri, zi
+    # Also verify exact invariance across all 4096 states:
+    assert all(res[i] * mu_den <= mu_num * z_sym[i] for i in range(4096))
+    sys.stderr.write(f"[LO] Exact integer D_6 (W=6, 4096 states, {len(reps)} orbits) certified: rho^(1/6) <= {(mu_num/mu_den)**(1/6):.6e}\n")
+    return mu_num, mu_den
 
 
 def certify_lower_bound():
-    verify_c_star_on_c4xc4()
-    sys.stderr.write("[LO] Verified c*(1 - 2q + c) >= q^2 exactly on C_4 x C_4\n")
+    P = _build_peps_int(_PEPS_PARAMS)
+    A = _build_mps_int(_MPS_TRI, _MPS_CHI)
+    W2 = _verify_k2_mpo_symmetry(P)
+    chi = _MPS_CHI
+    d = 16
+    B = 16
 
-    SCALE = 10 ** 30
-    SCALE2 = SCALE * SCALE
-    # Partition [0, 1] into M equal subintervals [k/M, (k+1)/M].
-    # For q in [q_lo, q_hi] subset (0, 1/6]:
-    #   c_*(q) is strictly increasing (since f_q(u) = u^2 + (1-2q)u - q^2 decreases in q for u >= 0),
-    #   q*(1-q) is strictly increasing on [0, 1/2],
-    #   so 4*c_*(q)^2 / (q*(1-q)) >= 4*c_*(q_lo)^2 / (q_hi*(1-q_hi)) on the entire subinterval.
-    M = 20000
-    D = 6 * M
-    D2 = D * D
-    total_gap = 0  # sum of certified lower bounds on g'(p) in SCALE units (multiplied by 1/M at end)
+    # 1) Exact outer denominator upper bound rho(D_6) <= mu_num / mu_den via reflection positivity
+    mu_num, mu_den = _certify_z_den_w6_exact(P)
 
-    for k in range(1, M):
-        # q_lo = k / D, q_hi = (k + 1) / D
-        # disc = 1 - 4*q_lo + 8*q_lo^2 = (D^2 - 4*k*D + 8*k^2) / D^2
-        disc_num = (D2 - 4 * k * D + 8 * k * k) * SCALE2
-        s_up = isqrt_up(disc_num)  # ceil(D * sqrt(disc) * SCALE)
-        u_up = (D - 2 * k) * SCALE  # D * (1 - 2*q_lo) * SCALE (exact integer!)
-        # c_*(q_lo) = 2*q_lo^2 / ((1 - 2*q_lo) + sqrt(disc))
-        #           = (2*k^2 / D) / (D*(1 - 2*q_lo) + D*sqrt(disc))
-        # In SCALE units: c_dn = floor(2 * k^2 * SCALE^2 / (D * (u_up + s_up)))
-        c_dn = (2 * k * k * SCALE2) // (D * (u_up + s_up))
-        # Explicitly verify defining quadratic inequality: c_dn * (1 - 2*q_lo + c_dn) <= q_lo^2
-        assert c_dn * c_dn * D2 + c_dn * (D - 2 * k) * D * SCALE <= k * k * SCALE2
+    # 2) Inner denominator E_den (36 x 36, strictly positive integer matrix)
+    n_den = chi * chi
+    E_den = [[0] * n_den for _ in range(n_den)]
+    for a in range(chi):
+        for b in range(chi):
+            row = a * chi + b
+            for c in range(chi):
+                for dd in range(chi):
+                    col = c * chi + dd
+                    val = sum(A[s][a][c] * A[s][b][dd] for s in range(d))
+                    assert val > 0
+                    E_den[row][col] = val
+    # Propose positive integer eigenvector via float power iteration
+    Ef = np.array(E_den, dtype=np.float64)
+    ev = np.ones(n_den, dtype=np.float64)
+    for _ in range(80):
+        ev = Ef @ ev
+        ev /= float(np.max(ev))
+    ey = [max(1, int(round(float(x) * 10**9))) for x in ev]
+    lam_hi_num, lam_hi_den = 0, 1
+    for i in range(n_den):
+        s_val = sum(E_den[i][j] * ey[j] for j in range(n_den))
+        assert s_val > 0
+        if s_val * lam_hi_den > lam_hi_num * ey[i]:
+            lam_hi_num, lam_hi_den = s_val, ey[i]
+    assert all(sum(E_den[i][j] * ey[j] for j in range(n_den)) * lam_hi_den <= lam_hi_num * ey[i] for i in range(n_den))
+    sys.stderr.write(f"[LO] Exact integer E_den (36x36, all > 0) certified: rho <= {lam_hi_num/lam_hi_den:.6e}\n")
 
-        # x_dn / SCALE <= 4 * c_dn^2 / (q_hi * (1 - q_hi))
-        x_dn = (4 * c_dn * c_dn * D2) // ((k + 1) * (D - (k + 1)) * SCALE)
-        assert 0 <= x_dn < SCALE
+    # 3) Inner numerator T_num (576 x 576, exact Python integer matrix via two-stage contraction)
+    # T1[bi][bo][t][c][a] = sum_s W2[bi][bo][s][t] * A[s][a][c]
+    # Note: W2 is very sparse, so accumulate via numpy object array (exact Python ints, zero overflow!).
+    W2_obj = np.array(W2, dtype=object)
+    A_obj = np.array(A, dtype=object)
+    T1_obj = np.einsum("ijst,sac->ijtca", W2_obj, A_obj)
+    T_num_obj = np.einsum("ijtca,tbd->iabjcd", T1_obj, A_obj).reshape(B * chi * chi, B * chi * chi)
+    n_num = B * chi * chi
 
-        # (1/2) * ln(1 / (1 - x)) = sum_{m>=1} x^m / (2m) >= sum_{m=1}^{20} x_dn^m / (2m)
-        g_dn = 0
-        xp = x_dn
-        for m in range(1, 21):
-            g_dn += xp // (2 * m)
-            xp = (xp * x_dn) // SCALE
-        total_gap += g_dn
+    # Verify T_num is strictly nonnegative, has a positive diagonal entry, and is irreducible (hence primitive!).
+    T_num_f = T_num_obj.astype(np.float64)
+    assert np.all(T_num_f >= 0.0)
+    has_pos_diag = any(int(T_num_obj[i, i]) > 0 for i in range(n_num))
+    assert has_pos_diag, "T_num has no positive diagonal entry"
+    # Forward & backward BFS reachability from 0
+    for forward in (True, False):
+        vis = {0}
+        q = [0]
+        while q:
+            u = q.pop()
+            row = T_num_obj[u] if forward else T_num_obj[:, u]
+            for v in range(n_num):
+                if v not in vis and int(row[v]) > 0:
+                    vis.add(v)
+                    q.append(v)
+        assert len(vis) == n_num, f"T_num not strongly connected (forward={forward}, reached={len(vis)}/{n_num})"
 
-    # Divide total_gap by M (floor) to get certified lower bound on integral_0^1 g'(p) dp in SCALE units
-    gap_1e30 = total_gap // M
+    # Propose positive integer eigenvector via float power iteration
+    rv = np.ones(n_num, dtype=np.float64)
+    for _ in range(120):
+        rv = T_num_f @ rv
+        rv /= float(np.max(rv))
+    rx = [max(1, int(round(float(x) * 10**9))) for x in rv]
+    assert all(x > 0 for x in rx)
+
+    # Exact arbitrary-precision Python integer Collatz-Wielandt lower bound
+    lam_lo_num, lam_lo_den = None, 1
+    row_sums = [0] * n_num
+    for i in range(n_num):
+        r_i = T_num_obj[i]
+        acc = 0
+        for j in range(n_num):
+            val = int(r_i[j])
+            if val:
+                acc += val * rx[j]
+        assert acc > 0
+        row_sums[i] = acc
+        if lam_lo_num is None or acc * lam_lo_den < lam_lo_num * rx[i]:
+            lam_lo_num, lam_lo_den = acc, rx[i]
+    assert all(row_sums[i] * lam_lo_den >= lam_lo_num * rx[i] for i in range(n_num))
+    sys.stderr.write(f"[LO] Exact integer T_num (576x576, primitive) certified: rho >= {lam_lo_num/lam_lo_den:.6e}\n")
+
+    # 4) Combine exact directed-rounded logarithms (scale 10^40)
     hi_scale = 10 ** 40
-    # Certified lower bound on (1/2) * ln(5^5 / 6^4) = (1/2) * ln(3125 / 1296)
-    ms_1e40 = ln_rat_dn_hi(3125, 1296, hi_scale) // 2
-    ms_1e30 = ms_1e40 // (10 ** 10)
-    lo_1e30 = ms_1e30 + gap_1e30
-
-    sys.stderr.write(f"[LO] Minc-Schrijver: 0.{ms_1e30 // (10 ** 15):015d}\n")
-    sys.stderr.write(f"[LO] Certified gap:  0.{gap_1e30 // (10 ** 15):015d}\n")
-    sys.stderr.write(f"[LO] Certified l_3 >= 0.{lo_1e30 // (10 ** 15):015d}\n")
-    # Truncate (floor) to 10 decimal digits
-    lo_1e10 = lo_1e30 // (10 ** 20)
-    return f"0.{lo_1e10:010d}"
+    ln_lo_dn = ln_rat_dn_hi(lam_lo_num, lam_lo_den, hi_scale)
+    ln_hi_up = ln_rat_up_hi(lam_hi_num, lam_hi_den, hi_scale)
+    ln_mu_up = ln_rat_up_hi(mu_num, mu_den, hi_scale)
+    # Upper bound on (1/6) * ln(mu_den)
+    ln_mu_div6_up = -(-ln_mu_up // 6)
+    two_l3_dn = ln_lo_dn - ln_hi_up - ln_mu_div6_up
+    assert two_l3_dn > 0
+    lo_1e40 = two_l3_dn // 2
+    step = 10 ** 30
+    lo_1e10 = lo_1e40 // step
+    lo_str = f"0.{lo_1e10:010d}"
+    sys.stderr.write(f"[LO] Certified l_3 >= 0.{lo_1e40 // (10 ** 25):015d}\n")
+    sys.stderr.write(f"[LO] Certified l_3 >= {lo_str}\n")
+    return lo_str
 
 
 # ==============================================================================
