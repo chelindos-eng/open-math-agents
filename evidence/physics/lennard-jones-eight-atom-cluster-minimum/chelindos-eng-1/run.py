@@ -424,15 +424,51 @@ def verify_local_certificate():
   req(sL * sL < L_GRAM and sLd * sLd < L_GRAM - DELTA and s2 * s2 > 2, 'sqrt brackets')
   req(s2 * DELTA / (D_MIN_LOC * (sL + sLd)) + eps_loc < Ro, 'Procrustes capture inside Ro')
   lower = E - G_lim * G_lim / (2 * mu0)
+  def best_neg_rat_le(target, maxlen=400):
+    x = -target
+    req(x > 0, 'negative target expected')
+    n, d = x.numerator, x.denominator
+    p0, q0, p1, q1 = 0, 1, 1, 0
+    best = None
+    while True:
+      a, r = divmod(n, d)
+      p2, q2 = a * p1 + p0, a * q1 + q0
+      s2 = f'-{p2}/{q2}'
+      if len(s2) > maxlen:
+        lj, hj, bj = 0, a - 1, -1
+        while lj <= hj:
+          mid = (lj + hj) // 2
+          if len(f'-{mid * p1 + p0}/{mid * q1 + q0}') <= maxlen:
+            bj = mid; lj = mid + 1
+          else:
+            hj = mid - 1
+        if bj >= 1:
+          pm, qm = bj * p1 + p0, bj * q1 + q0
+          val = F(pm, qm)
+          if val >= x and (best is None or val < best[0]):
+            best = (val, f'-{pm}/{qm}')
+        break
+      val = F(p2, q2)
+      if val >= x and (best is None or val < best[0]):
+        best = (val, s2)
+      p0, q0, p1, q1 = p1, q1, p2, q2
+      if r == 0:
+        break
+      n, d = d, r
+    req(best is not None, 'cf upper rational found')
+    return best[1]
   power = 10**396
   L = (lower * power) // 1
   B = (U * power) // 1 + 1
   req(F(L, power) < lower <= min(E, U) and max(E, U) < F(B, power) and B - L == 1, '396-digit bracket')
   def render(v):
     return '-' + str(-v // power) + '.' + str(-v % power).zfill(396)
-  lo_s, hi_s = render(L), render(B)
-  req(len(lo_s) == 400 and len(hi_s) == 400, 'endpoint length <= 400')
-  log(f"[Stage 1] Exact 396-digit local 4-scale certificate & capture bridge PASSED ({time.monotonic()-t0:.2f}s)")
+  lo_dec, hi_s = render(L), render(B)
+  lo_cf = best_neg_rat_le(lower, 400)
+  lo_s = lo_cf if F(lo_cf) > F(lo_dec) else lo_dec
+  req(F(lo_s) < lower <= min(E, U) and max(E, U) < F(hi_s), 'exact rational bracket')
+  req(len(lo_s) <= 400 and len(hi_s) <= 400, 'endpoint length <= 400')
+  log(f"[Stage 1] Exact rational local 4-scale certificate & capture bridge PASSED (width={float(F(hi_s)-F(lo_s)):.3e}, {time.monotonic()-t0:.2f}s)")
   return lo_s, hi_s, P_loc
 # ---------------- Exact graph enumeration & orbit symmetry ----------------
 def canonical_graph(rows):
@@ -1285,7 +1321,7 @@ def main():
     N8_PIVS_B85, N8_WARM_B85, N8_HARD_B85, N8_LOC_IDX_B85, N8_ST_LOC_B85,
     1.94, 0.699, T8, C8, P_loc
   )
-  log(f"[ALL STAGES PASSED] Total time = {time.monotonic()-t_all:.2f}s | 396-digit interval certified!")
+  log(f"[ALL STAGES PASSED] Total time = {time.monotonic()-t_all:.2f}s | rational CF+decimal 400-char interval certified!")
   print(json.dumps({"interval": [lo_s, hi_s]}))
 if __name__ == '__main__':
   main()
