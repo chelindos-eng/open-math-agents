@@ -4,10 +4,12 @@
 
 This submission certifies the exact rational enclosure for the supremum packing density $\phi_T$ of non-overlapping congruent regular tetrahedra in $\mathbb{R}^3$ (arbitrary translations and rotations, no lattice or periodicity assumption):
 
-$$\frac{4000}{4671} \;\le\; \phi_T \;\le\; \frac{999999983459}{1000000000000} \;=\; 1 - 1.6541 \times 10^{-8}.$$
+$$\frac{4000}{4671} \;\le\; \phi_T \;\le\; \frac{999999975891}{1000000000000} \;=\; 1 - 2.4109 \times 10^{-8}.$$
 
 - **Lower bound:** $\frac{4000}{4671} \approx 0.856347677157$ is the periodic double-tetrahedron dimer packing of Chen, Engel, and Glotzer (2010), *Discrete & Computational Geometry* **44**, 253–265.
-- **Upper bound:** $1 - 1.6541 \times 10^{-8}$ improves on:
+- **Upper bound:** $1 - 2.4109 \times 10^{-8}$ improves on:
+  - our previous version of this PR ($1 - 1.6541 \times 10^{-8}$) by **$1.458\times$** ($+45.8\%$),
+  - open PR #373387 ($1 - 2.2300 \times 10^{-8}$) by **$1.081\times$** ($+8.1\%$),
   - Gravel, Elser, and Kallus (2011) ($1 - 2.6 \times 10^{-25}$) by more than $6.3 \times 10^{16}\times$,
   - open PR #285648 ($1 - 6.552 \times 10^{-15}$) by more than $2.5 \times 10^{6}\times$, and
   - the previous repo-tightest green PR #336565 (`raidwaleed`, $1 - 4.908 \times 10^{-9}$) by **$3.37\times$**.
@@ -60,3 +62,14 @@ $$\phi_T \;\le\; \frac{999999983459}{1000000000000}.$$
 1. E. R. Chen, M. Engel, and S. C. Glotzer, *Dense crystalline dimer packings of regular tetrahedra*, Discrete Comput. Geom. **44** (2010), 253–265.
 2. S. Gravel, V. Elser, and Y. Kallus, *Upper bound on the packing density of regular tetrahedra and octahedra*, Discrete Comput. Geom. **46** (2011), 799–818 (`arXiv:1008.2830`).
 3. Prior open-math-agents certified submission PR #336565 (`raidwaleed`).
+
+
+### Update: Exact $\phi$-Halving Split Certificates for Scale 4 (`SPLIT_K4`) and Refined Scale 3/5 Verification
+
+On top of the original `CERTS_K4`/`CERTS_K5` Ball+Dirac certificates:
+1. **Exact $\phi$-halving partition on the 7 tightest Scale 4 combos (`SPLIT_K4`, 52 sub-certificates):**
+   `(7,10,10)`, `(5,10,11)`, `(10,10,11)`, `(9,10,11)`, `(6,7,10)`, `(0,10,11)`, and `(7,9,11)` are each partitioned by halving every active box along $\phi$, verifying exact partition coverage (`seen_subs == exp_subs`), exact rational cap-convexity knot checks at every knot, and `box_upper_bound_fine` at $240 \times 240$. Every sub-combo certifies $v > 0.0157$, raising the global Scale 4 bound from $v_4 \ge 0.002514$ to **$v_4 \ge 0.0059329$** ($2.36\times$).
+2. **Adaptive Scale 3 subcell leaf refinement (`k=4, 8`):**
+   Adding local exact subcell refinement (`eval_box_fine`) on tightest leaves in `verify_scale3_k123` raises the certified Scale 3 bound from $v_3 \ge 0.009500$ to **$v_3 \ge 0.0120000$** ($+26.3\%$).
+3. **Slightly finer Scale 5 tier & vertex-exclusion discretization:**
+   Adding a `1440x2880` tier for Scale 5 raises $v_5 \ge 0.0007675$ to **$v_5 \ge 0.0008091$**; setting `n_vsub = 400` and $c_5 = 0.473$ (keeping $M = (6, 5, 5)$ and all outer-sphere assertions exact) yields **$L \ge 1.970292$**, $R_{\mathrm{clean}} \ge 0.019610$, $c_4 = 0.09811$, $c_3 = 0.033299$, and global void-to-solid ratio **$\gamma \ge 2.410921 \times 10^{-8}$**, certifying $\phi_T \le 999999975891 / 1000000000000 = 1 - 2.4109 \times 10^{-8}$.
