@@ -17,22 +17,6 @@ Because this rule is strictly invariant under the 24-element symmetry group
 Z_2^3 x C_3 (sign flips times cyclic axis rotations), the memory K = 11 state
 space quotients to 1,762,293 canonical length-11 SAWs (8,355,805 transitions).
 
-At each transition (window v_0..v_12, b = 12), we combine:
-  1) Short chords {v_j, v_b} of odd gap 3 <= b - j <= C = 9, each closed with
-     probability (1 - p);
-  2) Exact star-partition conditional probabilities on external vertices u not on
-     the path: partitioning S(gamma) = bigsqcup_{u not in gamma} S_u(gamma) groups
-     all even-gap detours (gaps 2, 4, 6, ... up to W = 6, capped at m <= 3
-     earlier neighbors) into pairwise disjoint vertex stars, yielding exact
-     telescoping ratios r(m, e, de) = F_p(m+1, e+de) / F_p(m, e) where
-       F_p(m, e) = (1-p)^m + m p (1-p)^{m-1} + e p^2 (1-p)^{m-2};
-  3) Exact/conservative refunds for any star charge at b_0 in [b - C, b - 1]
-     (odd) whose midpoint u is discovered to be v_b;
-  4) Exact integer certification that r(m, e, de) >= sqrt(1 - p) for every
-     active (m, e, de) with 1 <= m <= 3, ensuring that unrefunded charges on
-     internal vertices (long chords in C_{>C}(gamma)) are bounded above by
-     (1 - p)^{|C_{>C}(gamma)|}.
-
 Every transition weight is rounded UP to an exact integer numerator over
 D_WEIGHT = 10^12 (checked against fractions.Fraction), and a strictly positive
 integer vector y > 0 is certified in exact arbitrary-precision Python integer
@@ -51,26 +35,19 @@ import json
 import sys
 import time
 
-# Memory K = 11 (window vertices v_0..v_12, b = K + 1 = 12).
-# Odd chord cutoff C = 9 (gaps 3, 5, 7, 9).
-# Star-partition lookback window W = 6 (even gaps 2, 4, 6), capped at m <= 3 earlier neighbors.
 K = 11
 C_CHORD = 9
 W_STAR = 6
 M_CAP = 3
 
-# Candidate certified lower bound: p = P / Q = 561 / 2500 = 0.2244.
 P = 561
 Q = 2500
 
-# Upper bound: p_c^{bond}(Z^3) <= 2*sin(pi/18) < 868241 / 2500000 = 0.3472964.
 HI_NUM = 868241
 HI_DEN = 2500000
 
-# Exact common integer denominator for rounded-up transition weights.
 D_WEIGHT = 10 ** 12
 
-# Directions ordered by axis: +x, +y, +z, -x, -y, -z.
 DIRS = ((1, 0, 0), (0, 1, 0), (0, 0, 1), (-1, 0, 0), (0, -1, 0), (0, 0, -1))
 AX = (0, 1, 2, 0, 1, 2)
 
@@ -83,11 +60,7 @@ def verify_upper_bound_root():
 
 
 def canon_z2_c3(code, length):
-    """Canonicalize a bit-packed length-`length` walk (3 bits/step) under Z_2^3 x C_3.
-
-    First rotate axes cyclically so step 0 lies on axis 0 (eliminating C_3), then
-    flip each axis sign so its first occurrence in the walk is positive (eliminating Z_2^3).
-    """
+    """Canonicalize a bit-packed length-`length` walk (3 bits/step) under Z_2^3 x C_3."""
     d0 = code & 7
     rot = d0 if d0 < 3 else d0 - 3
     flip = 0
@@ -115,12 +88,7 @@ def canon_z2_c3(code, length):
 
 
 def corner_forbidden(ste, idx):
-    """Return True iff the gap-2 corner ending at vertex index `idx` is lex-forbidden.
-
-    Uses the cyclic local axis order determined by step d_{idx-2} = ste[idx-3]:
-      (ap + 1) mod 3 < (ap + 2) mod 3 < ap,  where ap = AX[ste[idx-3]].
-    Requires idx >= 3.
-    """
+    """Return True iff the gap-2 corner ending at vertex index `idx` is lex-forbidden."""
     ap = AX[ste[idx - 3]]
     a1 = AX[ste[idx - 2]]
     a2 = AX[ste[idx - 1]]
@@ -137,14 +105,111 @@ def exact_star_ratio(p_num, q_den, m, e_cnt, de):
     return Fraction(num, den)
 
 
-def build_quotient_graph(k_mem, c_chord, w_star, m_cap):
-    """Build the Z_2^3 x C_3-reduced memory-K transition graph with compact CSR arrays."""
-    t0 = time.monotonic()
-    b = k_mem + 1
-    assert b - c_chord >= 3, "need b - c_chord >= 3 so cyclic corner checks stay inside window"
-    assert w_star == 6 and m_cap == 3 and k_mem == 11 and c_chord == 9
+def _midpoint_candidates(px, py, pz, ddx, ddy, ddz):
+    """Return common lattice neighbors of (px,py,pz) and (px+ddx,py+ddy,pz+ddz) at L1 distance 2."""
+    if ddx == 2 or ddx == -2:
+        return ((px + ddx // 2, py, pz),)
+    if ddy == 2 or ddy == -2:
+        return ((px, py + ddy // 2, pz),)
+    if ddz == 2 or ddz == -2:
+        return ((px, py, pz + ddz // 2),)
+    if ddx != 0 and ddy != 0:
+        return ((px + ddx, py, pz), (px, py + ddy, pz))
+    if ddx != 0 and ddz != 0:
+        return ((px + ddx, py, pz), (px, py, pz + ddz))
+    return ((px, py + ddy, pz), (px, py, pz + ddz))
 
-    # Enumerate canonical length-K SAWs packed in 3*K bits (step 0 in lowest 3 bits).
+
+def _count_short_chords(pts, b, c_stop, nx, ny, nz):
+    """Count short chords {v_j, v_b} with odd gap 3 <= b - j <= C_CHORD."""
+    ch = 0
+    for j in range(b - 3, c_stop, -2):
+        ux, uy, uz = pts[j]
+        if abs(nx - ux) + abs(ny - uy) + abs(nz - uz) == 1:
+            ch += 1
+    return ch
+
+
+def _charge_stars(pts, ste, seen, b, lo_j, m_cap, nx, ny, nz):
+    """Accumulate star-partition charges at step b for external vertices u not in pts[0..b]."""
+    u_map = {}
+    for j in range(b - 2, lo_j - 1, -2):
+        px, py, pz = pts[j]
+        ddx = nx - px
+        ddy = ny - py
+        ddz = nz - pz
+        if abs(ddx) + abs(ddy) + abs(ddz) == 2:
+            for u in _midpoint_candidates(px, py, pz, ddx, ddy, ddz):
+                if u not in seen:
+                    lst = u_map.get(u)
+                    if lst is None:
+                        u_map[u] = [j]
+                    else:
+                        lst.append(j)
+    p_map = {}
+    for jlist in u_map.values():
+        jlist.reverse()
+        if len(jlist) > m_cap:
+            jlist = jlist[-m_cap:]
+        de = 1 if (jlist[-1] == b - 2 and not corner_forbidden(ste, b)) else 0
+        m = len(jlist)
+        if m == 1 and de == 1:
+            continue
+        e_cnt = 0
+        for ii in range(m - 1):
+            jp = jlist[ii + 1]
+            if jp == jlist[ii] + 2 and not corner_forbidden(ste, jp):
+                e_cnt += 1
+        t = (m, e_cnt, de)
+        p_map[t] = p_map.get(t, 0) + 1
+    return p_map
+
+
+def _refund_stars(p_map, pts, ste, b, c_stop, w_star, m_cap, nx, ny, nz):
+    """Apply exact/conservative refunds for earlier star charges using u = v_b."""
+    for b0 in range(b - 1, c_stop, -2):
+        pb0 = pts[b0]
+        if abs(nx - pb0[0]) + abs(ny - pb0[1]) + abs(nz - pb0[2]) != 1:
+            continue
+        lo0 = 0 if b0 < w_star else b0 - w_star
+        j0 = []
+        for j in range(b0 - 2, lo0 - 1, -2):
+            px, py, pz = pts[j]
+            if abs(nx - px) + abs(ny - py) + abs(nz - pz) == 1:
+                j0.append(j)
+        if b0 >= w_star:
+            if not j0:
+                continue
+            j0.reverse()
+            if len(j0) > m_cap:
+                j0 = j0[-m_cap:]
+            de = 1 if (j0[-1] == b0 - 2 and not corner_forbidden(ste, b0)) else 0
+            m = len(j0)
+            if m == 1 and de == 1:
+                continue
+            e_cnt = 0
+            for ii in range(m - 1):
+                jp = j0[ii + 1]
+                if jp == j0[ii] + 2 and not corner_forbidden(ste, jp):
+                    e_cnt += 1
+            t = (m, e_cnt, de)
+        elif b0 == 5:
+            de = 1 if (j0 and j0[0] == 3 and not corner_forbidden(ste, 5)) else 0
+            if not j0:
+                t = (1, 0, 0)
+            elif len(j0) == 1:
+                t = (2, 0, de) if j0[0] == 3 else (2, 1, 0)
+            else:
+                e_known = 1 if not corner_forbidden(ste, 3) else 0
+                t = (3, e_known + 1, de)
+        else:
+            m_cons = min(m_cap, len(j0) + 2)
+            t = (m_cons, m_cons - 1, 0)
+        p_map[t] = p_map.get(t, 0) - 1
+
+
+def _enumerate_states(k_mem):
+    """Enumerate canonical length-k_mem SAWs packed in 3*k_mem bits."""
     states = [0]
     dirs = DIRS
     for length in range(2, k_mem + 1):
@@ -167,7 +232,34 @@ def build_quotient_graph(k_mem, c_chord, w_star, m_cap):
                 if (x + dx, y + dy, z + dz) not in seen:
                     nxt.add(canon_z2_c3(code | (d << sh_new), length))
         states = sorted(nxt)
+    return states
 
+
+def _decode_walk(code, k_mem, pts, ste):
+    """Decode bit-packed walk into pts[0..k_mem] and ste[0..k_mem-1], returning final (x, y, z)."""
+    dirs = DIRS
+    x = y = z = 0
+    c = code
+    for t in range(k_mem):
+        d = c & 7
+        c >>= 3
+        ste[t] = d
+        dx, dy, dz = dirs[d]
+        x += dx
+        y += dy
+        z += dz
+        pts[t + 1] = (x, y, z)
+    return x, y, z
+
+
+def build_quotient_graph(k_mem, c_chord, w_star, m_cap):
+    """Build the Z_2^3 x C_3-reduced memory-K transition graph with compact CSR arrays."""
+    t0 = time.monotonic()
+    b = k_mem + 1
+    assert b - c_chord >= 3
+    assert w_star == 6 and m_cap == 3 and k_mem == 11 and c_chord == 9
+
+    states = _enumerate_states(k_mem)
     n = len(states)
     sidx = {s: i for i, s in enumerate(states)}
     sys.stderr.write(
@@ -181,27 +273,16 @@ def build_quotient_graph(k_mem, c_chord, w_star, m_cap):
     to_eid = array("H")
 
     sh_last = 3 * (k_mem - 1)
-    c_stop = b - c_chord - 1  # = 2, so odd j in {3, 5, 7, 9}
-    lo_j = b - w_star         # = 6, so even j in {6, 8, 10}
-
+    c_stop = b - c_chord - 1
+    lo_j = b - w_star
     pts = [(0, 0, 0)] * (b + 1)
     ste = [0] * b
+    dirs = DIRS
 
     for code in states:
-        x = y = z = 0
-        c = code
-        for t in range(k_mem):
-            d = c & 7
-            c >>= 3
-            ste[t] = d
-            dx, dy, dz = dirs[d]
-            x += dx
-            y += dy
-            z += dz
-            pts[t + 1] = (x, y, z)
+        x, y, z = _decode_walk(code, k_mem, pts, ste)
         seen = set(pts[: k_mem + 1])
         sh = code >> 3
-
         for d in range(6):
             dx, dy, dz = dirs[d]
             nx = x + dx
@@ -212,124 +293,9 @@ def build_quotient_graph(k_mem, c_chord, w_star, m_cap):
                 continue
             pts[b] = nb
             ste[k_mem] = d
-
-            # 1) Short chords {v_j, v_b} with odd gap 3 <= b - j <= C_CHORD.
-            ch = 0
-            for j in range(b - 3, c_stop, -2):
-                ux, uy, uz = pts[j]
-                if abs(nx - ux) + abs(ny - uy) + abs(nz - uz) == 1:
-                    ch += 1
-
-            # 2) Star-partition charges at step b for candidate external vertices u not in pts[0..b].
-            u_map = None
-            for j in range(b - 2, lo_j - 1, -2):
-                px, py, pz = pts[j]
-                ddx = nx - px
-                ddy = ny - py
-                ddz = nz - pz
-                if abs(ddx) + abs(ddy) + abs(ddz) == 2:
-                    if u_map is None:
-                        u_map = {}
-                    if abs(ddx) == 2:
-                        cn = ((px + ddx // 2, py, pz),)
-                    elif abs(ddy) == 2:
-                        cn = ((px, py + ddy // 2, pz),)
-                    elif abs(ddz) == 2:
-                        cn = ((px, py, pz + ddz // 2),)
-                    elif ddx != 0 and ddy != 0:
-                        cn = ((px + ddx, py, pz), (px, py + ddy, pz))
-                    elif ddx != 0 and ddz != 0:
-                        cn = ((px + ddx, py, pz), (px, py, pz + ddz))
-                    else:
-                        cn = ((px, py + ddy, pz), (px, py, pz + ddz))
-                    for u in cn:
-                        lst = u_map.get(u)
-                        if lst is None:
-                            u_map[u] = [j]
-                        else:
-                            lst.append(j)
-
-            p_map = {}
-            if u_map is not None:
-                for u, jlist in u_map.items():
-                    if u in seen:
-                        continue
-                    jlist.reverse()
-                    if len(jlist) > m_cap:
-                        jlist = jlist[-m_cap:]
-                    de = 0
-                    if jlist[-1] == b - 2 and not corner_forbidden(ste, b):
-                        de = 1
-                    m = len(jlist)
-                    if m == 1 and de == 1:
-                        continue
-                    e_cnt = 0
-                    for ii in range(m - 1):
-                        jp = jlist[ii + 1]
-                        if jp == jlist[ii] + 2 and not corner_forbidden(ste, jp):
-                            e_cnt += 1
-                    t = (m, e_cnt, de)
-                    p_map[t] = p_map.get(t, 0) + 1
-
-            # 3) Exact/conservative refund for any earlier star charge at odd b_0 in [b - C_CHORD, b - 1]
-            #    that used u = v_b (now discovered to lie on gamma, forming a path edge when b_0 = b - 1
-            #    or a short chord in C_CHORD(gamma) when b_0 <= b - 3).
-            for b0 in range(b - 1, c_stop, -2):
-                pb0 = pts[b0]
-                if abs(nx - pb0[0]) + abs(ny - pb0[1]) + abs(nz - pb0[2]) != 1:
-                    continue
-                lo0 = max(0, b0 - w_star)
-                j0 = []
-                for j in range(b0 - 2, lo0 - 1, -2):
-                    px, py, pz = pts[j]
-                    if abs(nx - px) + abs(ny - py) + abs(nz - pz) == 1:
-                        j0.append(j)
-                if b0 - w_star >= 0:
-                    # Full lookback [b0 - 6, b0 - 2] and cyclic corner indices are inside [0..b].
-                    if not j0:
-                        continue
-                    j0.reverse()
-                    if len(j0) > m_cap:
-                        j0 = j0[-m_cap:]
-                    de = 0
-                    if j0[-1] == b0 - 2 and not corner_forbidden(ste, b0):
-                        de = 1
-                    m = len(j0)
-                    if m == 1 and de == 1:
-                        continue
-                    e_cnt = 0
-                    for ii in range(m - 1):
-                        jp = j0[ii + 1]
-                        if jp == j0[ii] + 2 and not corner_forbidden(ste, jp):
-                            e_cnt += 1
-                    t = (m, e_cnt, de)
-                    p_map[t] = p_map.get(t, 0) - 1
-                else:
-                    # b0 is 5 (miss=1, unknown slot -1) or 3 (miss=2, unknown slots -3, -1).
-                    # In both cases b0 >= 3, so de at b0 is exact whenever b0 - 2 is in j0.
-                    de = 0
-                    if j0 and j0[0] == b0 - 2 and not corner_forbidden(ste, b0):
-                        de = 1
-                    if b0 == 5:
-                        if not j0:
-                            t = (1, 0, 0)
-                        elif len(j0) == 1:
-                            if j0[0] == 3:
-                                t = (2, 0, de)
-                            else:
-                                # j0 = [1]: pair (-1, 1) could be non-lex, de is 0 since 1 != 3.
-                                t = (2, 1, 0)
-                        else:
-                            # j0 = [3, 1]: (-1, 1) could be non-lex; (1, 3) is exact since 3 >= 3.
-                            e_known = 1 if not corner_forbidden(ste, 3) else 0
-                            t = (3, e_known + 1, de)
-                    else:
-                        # b0 == 3: known slots {1}, unknown slots {-3, -1}.
-                        # Conservative minimum ratio at m_cons = min(3, len(j0) + 2).
-                        m_cons = min(m_cap, len(j0) + 2)
-                        t = (m_cons, m_cons - 1, 0)
-                    p_map[t] = p_map.get(t, 0) - 1
-
+            ch = _count_short_chords(pts, b, c_stop, nx, ny, nz)
+            p_map = _charge_stars(pts, ste, seen, b, lo_j, m_cap, nx, ny, nz)
+            _refund_stars(p_map, pts, ste, b, c_stop, w_star, m_cap, nx, ny, nz)
             clean = tuple(sorted((k, v) for k, v in p_map.items() if v != 0))
             key = (ch, clean)
             eid = key_to_id.get(key)
@@ -351,8 +317,6 @@ def build_quotient_graph(k_mem, c_chord, w_star, m_cap):
 
 def build_exact_weights(id_to_key, p_num, q_den, d_weight):
     """Build exact integer upper-bound weights iw[eid] / d_weight >= exact_weight(eid)."""
-    # 1) Verify the exact internal-vertex long-chord inequality:
-    #    r(m, e, de) >= sqrt(1 - p)  for all 1 <= m <= M_CAP, 0 <= e < m, de in {0, 1}.
     q = q_den - p_num
     ratio_map = {}
     for m in range(1, M_CAP + 1):
@@ -363,7 +327,6 @@ def build_exact_weights(id_to_key, p_num, q_den, d_weight):
                 assert Fraction(0) < r <= Fraction(1)
                 ratio_map[(m, e_cnt, de)] = r
 
-    # 2) Compute exact rational weight for each unique edge key and round UP over d_weight.
     p_frac = Fraction(p_num, q_den)
     q_frac = Fraction(q, q_den)
     iw = [0] * len(id_to_key)
@@ -372,10 +335,7 @@ def build_exact_weights(id_to_key, p_num, q_den, d_weight):
         w = p_frac * (q_frac ** ch)
         for t, cnt in clean:
             r = ratio_map[t]
-            if cnt > 0:
-                w *= r ** cnt
-            else:
-                w /= r ** (-cnt)
+            w = w * (r ** cnt) if cnt > 0 else w / (r ** (-cnt))
         num_up = (w.numerator * d_weight + w.denominator - 1) // w.denominator
         assert num_up > 0
         assert num_up * w.denominator >= w.numerator * d_weight
@@ -420,9 +380,7 @@ def find_sub_eigenvector(n, row_start, to_idx, to_eid, fw):
         raise RuntimeError(f"power iteration did not converge to < 1: max_ratio={max_ratio:.8f}")
 
     scale = 10 ** 10
-    y_int = [max(1, int(round(scale * x))) for x in v]
-    del v, w
-    return y_int
+    return [max(1, int(round(scale * x))) for x in v]
 
 
 def verify_exact_integer_certificate(n, row_start, to_idx, to_eid, iw, d_weight, y_int):
